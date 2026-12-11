@@ -22,7 +22,6 @@ import sys
 
 import click as click
 
-import aiomonitor
 import click_log
 from metricq.logging import get_logger
 
@@ -54,14 +53,13 @@ def source_cmd(server, token, monitor, log_to_journal, disk_cache_filename):
             logger.error("Can't enable journal logger, systemd package not found!")
 
     src = BacnetSource(
-        token=token, management_url=server, disk_cache_filename=disk_cache_filename
+        token=token,
+        url=server,
+        disk_cache_filename=disk_cache_filename,
+        monitor=monitor,
     )
     try:
-        if monitor:
-            with aiomonitor.start_monitor(src.event_loop, locals={"source": src}):
-                src.run(cancel_on_exception=True)
-        else:
-            src.run(cancel_on_exception=True)
+        src.run(cancel_on_exception=True)
     except Exception as exception:
         logger.error(
             f"Source stopped by unhandled exception",

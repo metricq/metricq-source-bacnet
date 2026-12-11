@@ -54,8 +54,11 @@ def substitute_all(string: str, substitutions: dict) -> str:
 
 
 class BacnetSource(Source):
-    def __init__(self, *args, disk_cache_filename=None, **kwargs):
+    def __init__(self, *args, disk_cache_filename=None, monitor=False, **kwargs):
         super().__init__(*args, **kwargs)
+        self._loop: Optional[asyncio.AbstractEventLoop] = None
+        self._monitor_enabled = monitor
+        self._monitor = None
         self._bacnet_reader: Optional[BACnetMetricQReader] = None
         self._result_queue = asyncio.Queue()
         self._main_task_stop_future = None
@@ -66,6 +69,27 @@ class BacnetSource(Source):
         self._last_time_send_by_metric: Dict[str, Timestamp] = {}
 
         register_extended_object_types()
+
+    @property
+    def event_loop(self) -> asyncio.AbstractEventLoop:
+        """The event loop of the source.
+
+        metricq >= 4 only has a private property that works inside the running loop.  The
+        BACnet reader runs in its own thread and hands its results over to this loop, so the
+        loop is remembered in `connect()`.
+        """
+        assert self._loop is not None, "the source is not connected yet"
+        return self._loop
+
+    async def connect(self):
+        self._loop = asyncio.get_running_loop()
+        if self._monitor_enabled:
+            import aiomonitor
+
+            self._monitor = aiomonitor.start_monitor(
+                self._loop, locals={"source": self}
+            )
+        await super().connect()
 
     @rpc_handler("config")
     async def _on_config(self, **config):
@@ -311,6 +335,9 @@ class BacnetSource(Source):
 
         if self._main_task_stop_future is not None:
             self._main_task_stop_future.set_result(None)
+
+        if self._monitor is not None:
+            self._monitor.close()
 
         await super().stop(exception)
 
